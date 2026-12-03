@@ -101,8 +101,11 @@ function load(){
     if (!rows.length){ tb.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">还没有部署记录。跑一次 scripts/deploy-local.sh 就会有一条。</td></tr>'; return; }
     tb.innerHTML = rows.map(function(d, i){
       var lt = (new Date(d.deployedAt) - new Date(d.committedAt)) / 1000;
+      var needTip = d.requirementAt
+        ? '需求交付 ' + hours((new Date(d.deployedAt) - new Date(d.requirementAt)) / 1000)
+        : '未记录需求时间';
       return '<tr><td>' + (i+1) + '</td><td>' + d.service + '</td><td>' + d.sha.slice(0,7) + '</td><td>'
-        + '<span title="' + d.deployedAt + '">' + fmtTime(d.deployedAt) + '</span></td><td>' + hours(lt) + '</td><td>'
+        + '<span title="' + d.deployedAt + '">' + fmtTime(d.deployedAt) + '</span></td><td title="' + needTip + '">' + hours(lt) + '</td><td>'
         + (d.failed ? '<span style="color:#a32d2d">失败</span>' : '成功') + '</td></tr>';
     }).join('');
   });

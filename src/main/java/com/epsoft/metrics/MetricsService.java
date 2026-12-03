@@ -55,7 +55,7 @@ public class MetricsService {
 
     public List<Model.DeploymentRow> recentDeployments(int limit) {
         return jdbc.query("""
-                SELECT id, service, sha, promotion_id, committed_at, deployed_at, failed, note
+                SELECT id, service, sha, promotion_id, committed_at, deployed_at, failed, note, requirement_at
                 FROM deployment ORDER BY deployed_at DESC LIMIT ?
                 """, (rs, i) -> mapRow(rs), limit);
     }
@@ -69,7 +69,8 @@ public class MetricsService {
                 rs.getTimestamp("committed_at").toInstant(),
                 rs.getTimestamp("deployed_at").toInstant(),
                 rs.getBoolean("failed"),
-                rs.getString("note"));
+                rs.getString("note"),
+                rs.getTimestamp("requirement_at") == null ? null : rs.getTimestamp("requirement_at").toInstant());
     }
 
     /** 窗口内的部署。指标与导出共用这一份取数，保证两边口径不会分叉。 */

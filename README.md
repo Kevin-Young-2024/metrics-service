@@ -11,7 +11,7 @@
 | POST | `/api/deployments` | 写入一次部署（service / sha / committedAt / deployedAt / failed） |
 | POST | `/api/defects` | 写入一个缺陷（defectId / service / stage=pre\|post / foundAt） |
 | GET | `/api/metrics?days=84` | 四个指标，口径与 baseline-kit 一致 |
-| GET | `/api/deployments?limit=20` | 最近的部署记录 |
+| GET | `/api/deployments?limit=20` | 最近的部署记录（含 requirementAt，可为 null） |
 | GET | `/api/export/failures.csv?days=84` | 导出 `promotion_id,service,failed`，列名与 baseline-kit 一致 |
 | GET | `/api/export/defects.csv?days=84` | 导出 `defect_id,service,found_stage,first_seen` |
 | GET | `/api/ping` | 健康检查 |
@@ -78,6 +78,26 @@ docker tag docker.m.daocloud.io/library/eclipse-temurin:17-jre eclipse-temurin:1
 之后 `Dockerfile` 里的 `FROM eclipse-temurin:17-jre` 会直接命中本地镜像，不再联网。
 
 **重置数据**：`docker compose down && rm -rf data && docker compose up -d`
+
+## 接入别的仓库
+
+服务只当接收端，任何仓库都能往里报数。完整示例见 `docs/integrate-other-repos.md`：
+
+```bash
+curl -sf -X POST http://127.0.0.1:18080/api/deployments \
+  -H 'Content-Type: application/json' \
+  -d '{"service":"order-svc","sha":"abc123","promotionId":"gh-1001",
+       "committedAt":"2026-12-03T09:00:00Z","deployedAt":"2026-12-03T09:05:00Z",
+       "failed":false,"requirementAt":null}'
+```
+
+本机部署时用脚本，服务名可换：
+
+```bash
+SERVICE=order-svc ./scripts/deploy-local.sh
+```
+
+注意：服务监听本机时，GitHub 托管 runner 打不到 127.0.0.1，需要 self-hosted runner 或内网地址。
 
 ## 埋点是怎么产生的
 
