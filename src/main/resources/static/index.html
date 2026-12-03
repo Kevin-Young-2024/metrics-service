@@ -50,6 +50,12 @@
     <tbody id="rows"><tr><td colspan="6" style="color:var(--muted)">加载中…</td></tr></tbody>
   </table>
 
+  <h2 style="font-size:14px;margin:22px 0 8px;font-weight:600">最近缺陷</h2>
+  <table>
+    <thead><tr><th>#</th><th>缺陷</th><th>服务</th><th>发现阶段</th><th>时间</th></tr></thead>
+    <tbody id="defrows"><tr><td colspan="5" style="color:var(--muted)">加载中…</td></tr></tbody>
+  </table>
+
   <p class="note">
     没有数据的指标显示 <b>N/A</b>，不显示 0。0 和"没有数据"是两回事，混在一起会让人误以为指标很好。
   </p>
@@ -90,6 +96,21 @@ function load(){
     }).join('');
   });
 }
+function loadDefects(){
+  fetch('/api/defects?limit=10').then(function(r){ return r.json(); }).then(function(rows){
+    var tb = document.getElementById('defrows');
+    if (!rows.length){
+      tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">还没有缺陷记录。上线后发现的问题要主动录进来，否则逃逸率永远是 N/A。</td></tr>';
+      return;
+    }
+    tb.innerHTML = rows.map(function(d, i){
+      var stage = d.stage === 'post' ? '<span style="color:#a32d2d">上线后</span>' : '上线前';
+      return '<tr><td>' + (i+1) + '</td><td>' + d.defectId + '</td><td>' + d.service + '</td><td>'
+        + stage + '</td><td>' + new Date(d.foundAt).toLocaleString() + '</td></tr>';
+    }).join('');
+  });
+}
+loadDefects();
 load();
 </script>
 </body>
