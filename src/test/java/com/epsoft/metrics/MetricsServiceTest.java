@@ -218,4 +218,22 @@ class MetricsServiceTest {
                 deployed.plus(1, ChronoUnit.HOURS));
         assertThrows(IllegalArgumentException.class, () -> service.addDeployment(bad));
     }
+    // ---------------- 接口返回需求时间（feat/multi-service） ----------------
+
+    @Test
+    void recentDeploymentsExposeRequirementTime() {
+        Instant committed = Instant.parse("2026-09-01T00:00:00Z");
+        Instant deployed = committed.plus(2, ChronoUnit.HOURS);
+        service.addDeployment(new Model.Deployment(
+                "svc-a", "sha1", "p-1", committed, deployed, false, null,
+                deployed.minus(6, ChronoUnit.HOURS)));
+        service.addDeployment(new Model.Deployment(
+                "svc-a", "sha2", "p-2", committed, deployed.plus(1, ChronoUnit.HOURS), false, null));
+
+        var rows = service.recentDeployments(10);
+        assertEquals(2, rows.size());
+        assertNotNull(rows.get(1).requirementAt(), "有需求时间的要返回");
+        assertNull(rows.get(0).requirementAt(), "没有的返回 null，不能编一个");
+        assertEquals("svc-a", rows.get(0).service());
+    }
 }

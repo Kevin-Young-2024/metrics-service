@@ -16,6 +16,10 @@ if mvn -version 2>/dev/null | grep -q "Java version: 1.8"; then
 fi
 
 PORT="${METRICS_PORT:-18080}"
+
+# 服务名可配：默认取 origin 的仓库名，这样同一个脚本能报多个仓库
+SERVICE="${SERVICE:-$(basename "$(git remote get-url origin 2>/dev/null || echo metrics-service)" .git)}"
+SERVICE="${SERVICE:-metrics-service}"
 FAILED=false
 [ "${1:-}" = "--failed" ] && FAILED=true
 
@@ -49,7 +53,7 @@ else
   REQ_JSON="null"
 fi
 BODY=$(cat <<JSON
-{"service":"metrics-service","sha":"$SHA","promotionId":"$PROMOTION",
+{"service":"$SERVICE","sha":"$SHA","promotionId":"$PROMOTION",
  "committedAt":"$COMMITTED","deployedAt":"$DEPLOYED","failed":$FAILED,
  "requirementAt":$REQ_JSON,"note":"local deploy"}
 JSON
@@ -60,4 +64,4 @@ curl -sS -X POST http://127.0.0.1:${PORT}/api/deployments \
   -H 'Content-Type: application/json' -d "$BODY"
 echo
 echo "完成。看板：http://127.0.0.1:${PORT}/"
-echo "本次 promotionId=$PROMOTION sha=${SHA:0:7}"
+echo "本次 service=$SERVICE promotionId=$PROMOTION sha=${SHA:0:7}"

@@ -56,7 +56,8 @@ public final class Model {
 
     public record DeploymentRow(
             long id, String service, String sha, String promotionId,
-            Instant committedAt, Instant deployedAt, boolean failed, String note) {
+            Instant committedAt, Instant deployedAt, boolean failed, String note,
+            Instant requirementAt) {   // 可空，为空表示这条没记需求时间
     }
 
     public static List<String> validStages() {
