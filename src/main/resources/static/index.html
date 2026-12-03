@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>研发度量看板</title>
+<style>
+  :root{--ink:#1f2329;--muted:#5f6672;--line:#e3e7ec;--blue:#185fa5;--bg:#f7f9fb;--warn:#a32d2d;}
+  *{box-sizing:border-box;}
+  body{margin:0;padding:40px 20px 64px;background:var(--bg);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px;}
+  .wrap{max-width:880px;margin:0 auto;}
+  h1{font-size:22px;margin:0 0 4px;font-weight:600;}
+  .sub{color:var(--muted);font-size:12.5px;margin:0 0 24px;}
+  .row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:14px;}
+  .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:14px 16px;}
+  .k{font-size:11.5px;color:var(--muted);}
+  .v{font-size:24px;font-weight:600;margin:3px 0 2px;font-variant-numeric:tabular-nums;}
+  .u{font-size:11.5px;color:var(--muted);}
+  .na{color:var(--warn);font-size:15px;font-weight:600;}
+  table{width:100%;border-collapse:collapse;background:#fff;border:1px solid var(--line);border-radius:10px;overflow:hidden;font-size:12.5px;}
+  th,td{padding:7px 10px;text-align:left;border-bottom:1px solid var(--line);}
+  th{background:#f3f6f9;font-weight:600;}
+  tr:last-child td{border-bottom:none;}
+  .note{margin-top:16px;font-size:11.5px;color:var(--muted);line-height:1.7;}
+  button{background:var(--blue);color:#fff;border:0;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer;}
+  button:hover{opacity:.9;}
+  .bar{display:flex;gap:10px;align-items:center;margin:0 0 18px;}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>研发度量看板</h1>
+  <p class="sub">数据来自本服务收到的事件，口径与 baseline-kit 一致：lead time 取合入到生效，失败率分母不含预发，缺陷按 defect_id 去重</p>
+
+  <div class="bar">
+    <button onclick="load()">刷新</button>
+    <span class="sub" id="stamp" style="margin:0"></span>
+  </div>
+
+  <div class="row">
+    <div class="card"><div class="k">Lead time 中位数</div><div class="v" id="lt50">—</div><div class="u" id="lt90">p90 —</div></div>
+    <div class="card"><div class="k">发布频率</div><div class="v" id="freq">—</div><div class="u" id="depcnt">— 次部署</div></div>
+    <div class="card"><div class="k">变更失败率</div><div class="v" id="cfr">—</div><div class="u" id="failcnt">失败 — 次</div></div>
+    <div class="card"><div class="k">缺陷逃逸率</div><div class="v" id="esc">—</div><div class="u" id="defcnt">缺陷 — 个</div></div>
+  </div>
+
+  <table>
+    <thead><tr><th>#</th><th>服务</th><th>commit</th><th>生效时间</th><th>Lead time</th><th>结果</th></tr></thead>
+    <tbody id="rows"><tr><td colspan="6" style="color:var(--muted)">加载中…</td></tr></tbody>
+  </table>
+
+  <p class="note">
+    没有数据的指标显示 <b>N/A</b>，不显示 0。0 和"没有数据"是两回事，混在一起会让人误以为指标很好。
+  </p>
+</div>
+
+<script>
+function hours(sec){
+  if (sec === null || sec === undefined) return null;
+  var h = sec / 3600;
+  return h >= 10 ? h.toFixed(1) + ' h' : h.toFixed(2) + ' h';
+}
+function pct(v){ return (v === null || v === undefined) ? null : (v * 100).toFixed(1) + '%'; }
+function set(id, val, fallback){
+  var el = document.getElementById(id);
+  if (val === null || val === undefined) { el.textContent = 'N/A'; el.className = 'v na'; }
+  else { el.textContent = val; el.className = 'v'; }
+}
+function load(){
+  fetch('/api/metrics?days=84').then(function(r){ return r.json(); }).then(function(m){
+    set('lt50', hours(m.leadTime.p50));
+    document.getElementById('lt90').textContent = 'p90 ' + (hours(m.leadTime.p90) || 'N/A') + ' · 样本 ' + m.leadTime.count;
+    set('freq', m.perWeek === null ? null : m.perWeek.toFixed(1) + ' 次/周');
+    document.getElementById('depcnt').textContent = m.deployments + ' 次部署 / ' + m.days + ' 天';
+    set('cfr', pct(m.changeFailRate));
+    document.getElementById('failcnt').textContent = '失败 ' + m.failedDeployments + ' 次';
+    set('esc', pct(m.defectEscapeRate));
+    document.getElementById('defcnt').textContent = '缺陷 ' + m.defects + ' 个';
+    document.getElementById('stamp').textContent = '更新于 ' + new Date().toLocaleTimeString();
+  });
+  fetch('/api/deployments?limit=10').then(function(r){ return r.json(); }).then(function(rows){
+    var tb = document.getElementById('rows');
+    if (!rows.length){ tb.innerHTML = '<tr><td colspan="6" style="color:var(--muted)">还没有部署记录。跑一次 scripts/deploy-local.sh 就会有一条。</td></tr>'; return; }
+    tb.innerHTML = rows.map(function(d, i){
+      var lt = (new Date(d.deployedAt) - new Date(d.committedAt)) / 1000;
+      return '<tr><td>' + (i+1) + '</td><td>' + d.service + '</td><td>' + d.sha.slice(0,7) + '</td><td>'
+        + new Date(d.deployedAt).toLocaleString() + '</td><td>' + hours(lt) + '</td><td>'
+        + (d.failed ? '<span style="color:#a32d2d">失败</span>' : '成功') + '</td></tr>';
+    }).join('');
+  });
+}
+load();
+</script>
+</body>
+</html>

@@ -1,0 +1,47 @@
+name: Deploy record
+
+# 说明：真实上线由本机 scripts/deploy-local.sh 完成（docker compose）。
+# 这个 workflow 只做两件事：构建镜像做一次可部署性检查、生成 GitHub 的 deployment 记录。
+# deployment 记录是 baseline-kit 读 lead time 的来源之一；本机部署时刻由脚本写进服务，两者可交叉验证。
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    environment:
+      name: production
+      url: https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: 打包
+        run: mvn -B -q -DskipTests package
+
+      - name: 构建镜像
+        run: docker build -t metrics-service:${{ github.sha }} .
+
+      - name: 推送到 GHCR（可选，失败不阻断）
+        continue-on-error: true
+        run: |
+          echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
+          docker tag metrics-service:${{ github.sha }} ghcr.io/${{ github.repository }}:${GITHUB_SHA::7}
+          docker push ghcr.io/${{ github.repository }}:${GITHUB_SHA::7}
+
+      - name: 提示本机部署
+        run: |
+          echo "构建完成。在本机执行："
+          echo "  ./scripts/deploy-local.sh"
