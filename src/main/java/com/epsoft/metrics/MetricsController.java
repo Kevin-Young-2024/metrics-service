@@ -67,6 +67,12 @@ public class MetricsController {
         return service.recentDeployments(Math.min(Math.max(limit, 1), 200));
     }
 
+    @GetMapping("/defects")
+    public List<Model.Defect> defects(@RequestParam(defaultValue = "20") int limit) {
+        // 缺陷对象里没有主键，按缺陷号去重后返回，顺序为最近发现在前
+        return service.recentDefects(Math.min(Math.max(limit, 1), 200));
+    }
+
     @GetMapping("/ping")
     public Map<String, Object> ping() {
         return Map.of("ok", true, "app", "metrics-service");

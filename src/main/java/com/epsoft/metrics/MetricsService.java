@@ -95,6 +95,18 @@ public class MetricsService {
                 from);
     }
 
+    /** 最近缺陷，看板用。与 defectsIn 分开：一个按时间窗，一个按条数。 */
+    public List<Model.Defect> recentDefects(int limit) {
+        return jdbc.query("""
+                        SELECT defect_id, service, stage, found_at
+                        FROM defect ORDER BY found_at DESC LIMIT ?
+                        """,
+                (rs, i) -> new Model.Defect(
+                        rs.getString("defect_id"), rs.getString("service"),
+                        rs.getString("stage"), rs.getTimestamp("found_at").toInstant()),
+                limit);
+    }
+
     private static Instant since(int days) {
         return Instant.now().minus(days, ChronoUnit.DAYS);
     }

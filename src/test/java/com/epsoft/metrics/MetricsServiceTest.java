@@ -147,4 +147,29 @@ class MetricsServiceTest {
         assertEquals("\"say \"\"hi\"\"\"", MetricsService.csv("say \"hi\""));
         assertEquals("", MetricsService.csv(null));
     }
+    // ---------------- 缺陷列表（feat/defect-list） ----------------
+
+    @Test
+    void recentDefectsReturnsNewestFirstAndHonoursLimit() {
+        Instant base = Instant.parse("2026-10-01T10:00:00Z");
+        service.addDefect(new Model.Defect("D-early", "svc", "pre", base));
+        service.addDefect(new Model.Defect("D-mid", "svc", "pre", base.plus(1, ChronoUnit.DAYS)));
+        service.addDefect(new Model.Defect("D-late", "svc", "post", base.plus(2, ChronoUnit.DAYS)));
+
+        var all = service.recentDefects(10);
+        assertEquals(3, all.size());
+        assertEquals("D-late", all.get(0).defectId(), "最近的在最前");
+        assertEquals("D-early", all.get(2).defectId());
+
+        var top2 = service.recentDefects(2);
+        assertEquals(2, top2.size(), "limit 生效");
+        assertEquals("D-late", top2.get(0).defectId());
+    }
+
+    @Test
+    void recentDefectsOnEmptyTableIsEmptyNotNull() {
+        var rows = service.recentDefects(10);
+        assertNotNull(rows);
+        assertTrue(rows.isEmpty());
+    }
 }
