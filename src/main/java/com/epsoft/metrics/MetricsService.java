@@ -20,6 +20,8 @@ public class MetricsService {
         this.jdbc = jdbc;
     }
 
+    // ---------------------------------------------------------------- 写入
+
     public long addDeployment(Model.Deployment d) {
         if (d.committedAt().isAfter(d.deployedAt())) {
             // 时间倒挂多半是 rebase 或时区问题，直接拒绝，不猜
@@ -45,14 +47,16 @@ public class MetricsService {
                 d.defectId(), d.service(), d.stage(), Timestamp.from(d.foundAt()));
     }
 
+    // ---------------------------------------------------------------- 查询
+
     public List<Model.DeploymentRow> recentDeployments(int limit) {
         return jdbc.query("""
                 SELECT id, service, sha, promotion_id, committed_at, deployed_at, failed, note
                 FROM deployment ORDER BY deployed_at DESC LIMIT ?
-                """, (rs, i) -> map(rs), limit);
+                """, (rs, i) -> mapRow(rs), limit);
     }
 
-    private Model.DeploymentRow map(ResultSet rs) throws SQLException {
+    private Model.DeploymentRow mapRow(ResultSet rs) throws SQLException {
         return new Model.DeploymentRow(
                 rs.getLong("id"),
                 rs.getString("service"),
@@ -64,13 +68,12 @@ public class MetricsService {
                 rs.getString("note"));
     }
 
-    public Model.Metrics metrics(int days) {
-        Instant since = Instant.now().minus(days, ChronoUnit.DAYS);
-        Timestamp from = Timestamp.from(since);
-
-        List<Model.Deployment> deployments = jdbc.query("""
+    /** 窗口内的部署。指标与导出共用这一份取数，保证两边口径不会分叉。 */
+    public List<Model.Deployment> deploymentsIn(int days) {
+        Timestamp from = Timestamp.from(since(days));
+        return jdbc.query("""
                         SELECT service, sha, promotion_id, committed_at, deployed_at, failed, note
-                        FROM deployment WHERE deployed_at >= ?
+                        FROM deployment WHERE deployed_at >= ? ORDER BY deployed_at
                         """,
                 (rs, i) -> new Model.Deployment(
                         rs.getString("service"), rs.getString("sha"), rs.getString("promotion_id"),
@@ -78,6 +81,28 @@ public class MetricsService {
                         rs.getTimestamp("deployed_at").toInstant(),
                         rs.getBoolean("failed"), rs.getString("note")),
                 from);
+    }
+
+    public List<Model.Defect> defectsIn(int days) {
+        Timestamp from = Timestamp.from(since(days));
+        return jdbc.query("""
+                        SELECT defect_id, service, stage, found_at
+                        FROM defect WHERE found_at >= ? ORDER BY found_at
+                        """,
+                (rs, i) -> new Model.Defect(
+                        rs.getString("defect_id"), rs.getString("service"),
+                        rs.getString("stage"), rs.getTimestamp("found_at").toInstant()),
+                from);
+    }
+
+    private static Instant since(int days) {
+        return Instant.now().minus(days, ChronoUnit.DAYS);
+    }
+
+    // ---------------------------------------------------------------- 指标
+
+    public Model.Metrics metrics(int days) {
+        List<Model.Deployment> deployments = deploymentsIn(days);
 
         List<Long> leadSeconds = new ArrayList<>();
         int failed = 0;
@@ -91,25 +116,54 @@ public class MetricsService {
         double perWeek = days > 0 ? deployments.size() / (days / 7.0) : 0.0;
         Double cfr = deployments.isEmpty() ? null : (double) failed / deployments.size();
 
-        List<String> stages = jdbc.query("""
-                        SELECT stage FROM defect WHERE found_at >= ?
-                        """,
-                (rs, i) -> rs.getString("stage"), from);
-
-        // 缺陷表的唯一键 (defect_id, service) 已保证不重复，行数即去重后的缺陷数
-        int defects = stages.size();
+        List<Model.Defect> defects = defectsIn(days);
         int post = 0;
-        for (String s : stages) {
-            if ("post".equalsIgnoreCase(s)) {
+        for (Model.Defect d : defects) {
+            if ("post".equalsIgnoreCase(d.stage())) {
                 post++;
             }
         }
-        Double escape = defects == 0 ? null : (double) post / defects;
+        Double escape = defects.isEmpty() ? null : (double) post / defects.size();
 
         return new Model.Metrics(
                 days, deployments.size(), round2(perWeek), Stats.of(leadSeconds),
                 failed, cfr == null ? null : round4(cfr),
-                defects, escape == null ? null : round4(escape));
+                defects.size(), escape == null ? null : round4(escape));
+    }
+
+    // ---------------------------------------------------------------- 导出
+    // 列名与 baseline-kit 的 failures.csv / defects.csv 逐字一致，下载后可直接喂给 compare.py。
+
+    public String failuresCsv(int days) {
+        StringBuilder sb = new StringBuilder("\uFEFFpromotion_id,service,failed\r\n");
+        for (Model.Deployment d : deploymentsIn(days)) {
+            sb.append(csv(d.promotionId())).append(',')
+                    .append(csv(d.service())).append(',')
+                    .append(d.failed() ? '1' : '0').append("\r\n");
+        }
+        return sb.toString();
+    }
+
+    public String defectsCsv(int days) {
+        StringBuilder sb = new StringBuilder("\uFEFFdefect_id,service,found_stage,first_seen\r\n");
+        for (Model.Defect d : defectsIn(days)) {
+            sb.append(csv(d.defectId())).append(',')
+                    .append(csv(d.service())).append(',')
+                    .append(csv(d.stage())).append(',')
+                    .append(d.foundAt()).append("\r\n");
+        }
+        return sb.toString();
+    }
+
+    /** 字段含逗号、引号或换行时按 RFC 4180 加引号。 */
+    static String csv(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        if (raw.indexOf(',') < 0 && raw.indexOf('"') < 0 && raw.indexOf('\n') < 0) {
+            return raw;
+        }
+        return '"' + raw.replace("\"", "\"\"") + '"';
     }
 
     private static double round2(double v) {

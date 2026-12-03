@@ -12,9 +12,19 @@
 | POST | `/api/defects` | 写入一个缺陷（defectId / service / stage=pre\|post / foundAt） |
 | GET | `/api/metrics?days=84` | 四个指标，口径与 baseline-kit 一致 |
 | GET | `/api/deployments?limit=20` | 最近的部署记录 |
+| GET | `/api/export/failures.csv?days=84` | 导出 `promotion_id,service,failed`，列名与 baseline-kit 一致 |
+| GET | `/api/export/defects.csv?days=84` | 导出 `defect_id,service,found_stage,first_seen` |
 | GET | `/api/ping` | 健康检查 |
 
 看板页：`GET /`
+
+导出的两个文件可以直接喂给 `baseline-kit`，不需要手工改列名：
+
+```bash
+curl -s "http://127.0.0.1:18080/api/export/failures.csv?days=84" -o failures.csv
+curl -s "http://127.0.0.1:18080/api/export/defects.csv?days=84"  -o defects.csv
+python ../baseline-kit/baseline_kit.py run -c config.yaml      # 读这两个文件
+```
 
 ## 口径
 
