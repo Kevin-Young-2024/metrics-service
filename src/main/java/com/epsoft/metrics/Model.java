@@ -43,6 +43,8 @@ public final class Model {
 
     public record Metrics(
             int days,
+            String service,          // 本次统计限定在哪个服务；null 表示全部
+            int serviceCount,        // 窗口内出现的服务数，提醒"这是混算的"
             int deployments,
             double perWeek,
             Stats leadTime,
@@ -58,6 +60,10 @@ public final class Model {
             long id, String service, String sha, String promotionId,
             Instant committedAt, Instant deployedAt, boolean failed, String note,
             Instant requirementAt) {   // 可空，为空表示这条没记需求时间
+    }
+
+    /** 一个服务及其部署数，看板下拉用。 */
+    public record ServiceCount(String service, long deployments) {
     }
 
     public static List<String> validStages() {

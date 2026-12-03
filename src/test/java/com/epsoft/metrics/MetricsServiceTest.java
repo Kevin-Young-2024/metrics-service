@@ -236,4 +236,53 @@ class MetricsServiceTest {
         assertNull(rows.get(0).requirementAt(), "没有的返回 null，不能编一个");
         assertEquals("svc-a", rows.get(0).service());
     }
+    // ---------------- 按服务过滤（feat/service-filter） ----------------
+
+    private void deployFor(String svc, int index, int leadHours, boolean failed) {
+        Instant committed = Instant.parse("2026-09-01T00:00:00Z").plus(index * 2L, ChronoUnit.DAYS);
+        service.addDeployment(new Model.Deployment(
+                svc, String.format("%012d", index), "p-" + svc + "-" + index,
+                committed, committed.plus(leadHours, ChronoUnit.HOURS), failed, null));
+    }
+
+    @Test
+    void metricsCanBeScopedToOneService() {
+        deployFor("svc-a", 0, 2, false);
+        deployFor("svc-a", 1, 4, false);
+        deployFor("svc-b", 2, 20, true);
+
+        Model.Metrics all = service.metrics(3650);
+        assertEquals(3, all.deployments());
+        assertEquals(2, all.serviceCount(), "不传 service 时混算，但要说清混了几个");
+        assertNull(all.service());
+
+        Model.Metrics onlyA = service.metrics(3650, "svc-a");
+        assertEquals(2, onlyA.deployments(), "只算 svc-a 的两条");
+        assertEquals("svc-a", onlyA.service());
+        assertEquals(0, onlyA.failedDeployments(), "svc-b 的失败不能算到 svc-a 头上");
+        assertEquals(3 * 3600, onlyA.leadTime().p50(), 0.5);
+    }
+
+    @Test
+    void unknownServiceYieldsEmptyNotEverything() {
+        deployFor("svc-a", 0, 2, false);
+        Model.Metrics m = service.metrics(3650, "not-exist");
+
+        assertEquals(0, m.deployments(), "查不存在的服务要返回空，不能退化成全部");
+        assertNull(m.leadTime().p50());
+        assertNull(m.changeFailRate());
+    }
+
+    @Test
+    void servicesListCountsPerService() {
+        deployFor("svc-a", 0, 2, false);
+        deployFor("svc-a", 1, 2, false);
+        deployFor("svc-b", 2, 2, false);
+
+        var list = service.servicesIn(3650);
+        assertEquals(2, list.size());
+        assertEquals("svc-a", list.get(0).service(), "按部署数倒序");
+        assertEquals(2, list.get(0).deployments());
+        assertEquals(1, list.get(1).deployments());
+    }
 }

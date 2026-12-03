@@ -16,10 +16,10 @@ import java.util.Map;
 @RequestMapping("/api")
 public class MetricsController {
 
-    private final MetricsService service;
+    private final MetricsService store;
 
-    public MetricsController(MetricsService service) {
-        this.service = service;
+    public MetricsController(MetricsService store) {
+        this.store = store;
     }
 
     // ---------------------------------------------------------------- 写入
@@ -33,7 +33,7 @@ public class MetricsController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "committedAt 与 deployedAt 必填");
         }
         try {
-            return Map.of("id", service.addDeployment(d));
+            return Map.of("id", store.addDeployment(d));
         } catch (IllegalArgumentException e) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, e.getMessage());
         }
@@ -51,26 +51,40 @@ public class MetricsController {
         if (d.foundAt() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "foundAt 必填");
         }
-        service.addDefect(new Model.Defect(d.defectId(), d.service(), stage, d.foundAt()));
+        store.addDefect(new Model.Defect(d.defectId(), d.service(), stage, d.foundAt()));
         return Map.of("ok", true);
     }
 
     // ---------------------------------------------------------------- 查询
 
     @GetMapping("/metrics")
-    public Model.Metrics metrics(@RequestParam(defaultValue = "84") int days) {
-        return service.metrics(validateDays(days));
+    public Model.Metrics metrics(@RequestParam(defaultValue = "84") int days,
+                                 @RequestParam(required = false) String service) {
+        return store.metrics(validateDays(days), blankToNull(service));
+    }
+
+    /** 服务清单，看板下拉用。 */
+    @GetMapping("/services")
+    public List<Model.ServiceCount> services(@RequestParam(defaultValue = "84") int days) {
+        return store.servicesIn(validateDays(days));
     }
 
     @GetMapping("/deployments")
     public List<Model.DeploymentRow> deployments(@RequestParam(defaultValue = "20") int limit) {
-        return service.recentDeployments(Math.min(Math.max(limit, 1), 200));
+        return store.recentDeployments(Math.min(Math.max(limit, 1), 200));
     }
 
     @GetMapping("/defects")
-    public List<Model.Defect> defects(@RequestParam(defaultValue = "20") int limit) {
-        // 缺陷对象里没有主键，按缺陷号去重后返回，顺序为最近发现在前
-        return service.recentDefects(Math.min(Math.max(limit, 1), 200));
+    public List<Model.Defect> defects(@RequestParam(defaultValue = "20") int limit,
+                                      @RequestParam(required = false) String service) {
+        String svc = blankToNull(service);
+        int capped = Math.min(Math.max(limit, 1), 200);
+        if (svc == null) {
+            return store.recentDefects(capped);
+        }
+        return store.recentDefects(capped).stream()
+                .filter(d -> svc.equals(d.service()))
+                .toList();
     }
 
     @GetMapping("/ping")
@@ -82,13 +96,15 @@ public class MetricsController {
     // 列名与 baseline-kit 的 failures.csv / defects.csv 一致，下载后可直接喂给 compare.py。
 
     @GetMapping(value = "/export/failures.csv", produces = "text/csv;charset=UTF-8")
-    public ResponseEntity<byte[]> exportFailures(@RequestParam(defaultValue = "84") int days) {
-        return csv("failures.csv", service.failuresCsv(validateDays(days)));
+    public ResponseEntity<byte[]> exportFailures(@RequestParam(defaultValue = "84") int days,
+                                                 @RequestParam(required = false) String service) {
+        return csv("failures.csv", store.failuresCsv(validateDays(days), blankToNull(service)));
     }
 
     @GetMapping(value = "/export/defects.csv", produces = "text/csv;charset=UTF-8")
-    public ResponseEntity<byte[]> exportDefects(@RequestParam(defaultValue = "84") int days) {
-        return csv("defects.csv", service.defectsCsv(validateDays(days)));
+    public ResponseEntity<byte[]> exportDefects(@RequestParam(defaultValue = "84") int days,
+                                                @RequestParam(required = false) String service) {
+        return csv("defects.csv", store.defectsCsv(validateDays(days), blankToNull(service)));
     }
 
     // ---------------------------------------------------------------- 内部
@@ -98,6 +114,10 @@ public class MetricsController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + filename + "\"")
                 .contentType(MediaType.parseMediaType("text/csv;charset=UTF-8"))
                 .body(body.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static String blankToNull(String s) {
+        return (s == null || s.isBlank()) ? null : s.trim();
     }
 
     private int validateDays(int days) {

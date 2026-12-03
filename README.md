@@ -10,7 +10,8 @@
 |---|---|---|
 | POST | `/api/deployments` | 写入一次部署（service / sha / committedAt / deployedAt / failed） |
 | POST | `/api/defects` | 写入一个缺陷（defectId / service / stage=pre\|post / foundAt） |
-| GET | `/api/metrics?days=84` | 四个指标，口径与 baseline-kit 一致 |
+| GET | `/api/metrics?days=84&service=` | 指标；不传 service 时混算全部，并在响应里给出 `serviceCount` |
+| GET | `/api/services?days=84` | 服务清单与各自部署数，看板下拉用 |
 | GET | `/api/deployments?limit=20` | 最近的部署记录（含 requirementAt，可为 null） |
 | GET | `/api/export/failures.csv?days=84` | 导出 `promotion_id,service,failed`，列名与 baseline-kit 一致 |
 | GET | `/api/export/defects.csv?days=84` | 导出 `defect_id,service,found_stage,first_seen` |
@@ -31,6 +32,7 @@ python ../baseline-kit/baseline_kit.py run -c config.yaml      # 读这两个文
 与 `baseline-kit` 完全一致，两边算同一批数据必须得出同一个数：
 
 - **部署前置时间**（leadTime）= deployedAt − committedAt，衡量流水线效率
+- 所有指标都支持 `?service=` 过滤；不传时把窗口内所有服务混算，`serviceCount` 会告诉你是几个服务混在一起
 - **需求交付时间**（deliveryTime）= deployedAt − requirementAt，衡量交付能力；只有传了 `requirementAt` 的事件才计入，样本数单独返回（`deliverySamples`）
 - **发布频率** = 部署数 ÷（天数 ÷ 7）
 - **变更失败率** = failed 的部署数 ÷ 总部署数
