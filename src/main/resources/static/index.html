@@ -113,7 +113,7 @@ function loadDefects(){
     tb.innerHTML = rows.map(function(d, i){
       var stage = d.stage === 'post' ? '<span style="color:#a32d2d">上线后</span>' : '上线前';
       return '<tr><td>' + (i+1) + '</td><td>' + d.defectId + '</td><td>' + d.service + '</td><td>'
-        + stage + '</td><td>' + new Date(d.foundAt).toLocaleString() + '</td></tr>';
+        + stage + '</td><td><span title="' + d.foundAt + '">' + fmtTime(d.foundAt) + '</span></td></tr>';
     }).join('');
   });
 }
