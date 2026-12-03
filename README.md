@@ -30,12 +30,15 @@ python ../baseline-kit/baseline_kit.py run -c config.yaml      # 读这两个文
 
 与 `baseline-kit` 完全一致，两边算同一批数据必须得出同一个数：
 
-- **Lead time** = deployedAt − committedAt，取 p50 / p90 / max，时间倒挂的记录直接拒绝
+- **部署前置时间**（leadTime）= deployedAt − committedAt，衡量流水线效率
+- **需求交付时间**（deliveryTime）= deployedAt − requirementAt，衡量交付能力；只有传了 `requirementAt` 的事件才计入，样本数单独返回（`deliverySamples`）
 - **发布频率** = 部署数 ÷（天数 ÷ 7）
 - **变更失败率** = failed 的部署数 ÷ 总部署数
 - **缺陷逃逸率** = post ÷（pre + post），按 defectId 去重
 
 没有数据的指标返回 `null`，不返回 0。0 是"测了，结果是零"，null 是"没有数据"，两者混在一起会让人误判。
+
+两个时间**不合并**：部署前置时间从 commit 起算，需求交付时间从需求提出起算。前者衡量流水线，后者衡量交付能力；混成一个数会让"代码早就写好了只是没发版"和"需求拖了三周才动手"看起来一样。
 
 ## 本地运行
 

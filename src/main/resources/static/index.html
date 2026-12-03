@@ -31,7 +31,7 @@
 <body>
 <div class="wrap">
   <h1>研发度量看板</h1>
-  <p class="sub">数据来自本服务收到的事件，口径与 baseline-kit 一致：lead time 取合入到生效，失败率分母不含预发，缺陷按 defect_id 去重</p>
+  <p class="sub">两个时间分开记：<b>Lead time</b> 是合入到生效（衡量流水线），<b>需求交付</b> 是需求提出到生效（衡量交付能力）；失败率分母不含预发，缺陷按 defect_id 去重</p>
 
   <div class="bar">
     <button onclick="load()">刷新</button>
@@ -43,6 +43,7 @@
     <div class="card"><div class="k">发布频率</div><div class="v" id="freq">—</div><div class="u" id="depcnt">— 次部署</div></div>
     <div class="card"><div class="k">变更失败率</div><div class="v" id="cfr">—</div><div class="u" id="failcnt">失败 — 次</div></div>
     <div class="card"><div class="k">缺陷逃逸率</div><div class="v" id="esc">—</div><div class="u" id="defcnt">缺陷 — 个</div></div>
+    <div class="card"><div class="k">需求交付时间</div><div class="v" id="del50">—</div><div class="u" id="delinfo">样本 0</div></div>
   </div>
 
   <table>
@@ -89,6 +90,9 @@ function load(){
     set('cfr', pct(m.changeFailRate));
     document.getElementById('failcnt').textContent = '失败 ' + m.failedDeployments + ' 次';
     set('esc', pct(m.defectEscapeRate));
+    set('del50', hours(m.deliveryTime.p50));
+    document.getElementById('delinfo').textContent =
+      'p90 ' + (hours(m.deliveryTime.p90) || 'N/A') + ' · 样本 ' + m.deliverySamples;
     document.getElementById('defcnt').textContent = '缺陷 ' + m.defects + ' 个';
     document.getElementById('stamp').textContent = '更新于 ' + new Date().toLocaleTimeString();
   });

@@ -27,13 +27,17 @@ public class MetricsService {
             // 时间倒挂多半是 rebase 或时区问题，直接拒绝，不猜
             throw new IllegalArgumentException("committedAt 晚于 deployedAt，拒绝入库");
         }
+        if (d.requirementAt() != null && d.requirementAt().isAfter(d.deployedAt())) {
+            throw new IllegalArgumentException("requirementAt 晚于 deployedAt，拒绝入库");
+        }
         jdbc.update("""
-                INSERT INTO deployment(service, sha, promotion_id, committed_at, deployed_at, failed, note)
-                VALUES (?,?,?,?,?,?,?)
+                INSERT INTO deployment(service, sha, promotion_id, committed_at, deployed_at, failed, note, requirement_at)
+                VALUES (?,?,?,?,?,?,?,?)
                 """,
                 d.service(), d.sha(), d.promotionId(),
                 Timestamp.from(d.committedAt()), Timestamp.from(d.deployedAt()),
-                d.failed(), d.note());
+                d.failed(), d.note(),
+                d.requirementAt() == null ? null : Timestamp.from(d.requirementAt()));
         Long id = jdbc.queryForObject("SELECT MAX(id) FROM deployment", Long.class);
         return id == null ? -1 : id;
     }
@@ -72,14 +76,15 @@ public class MetricsService {
     public List<Model.Deployment> deploymentsIn(int days) {
         Timestamp from = Timestamp.from(since(days));
         return jdbc.query("""
-                        SELECT service, sha, promotion_id, committed_at, deployed_at, failed, note
+                        SELECT service, sha, promotion_id, committed_at, deployed_at, failed, note, requirement_at
                         FROM deployment WHERE deployed_at >= ? ORDER BY deployed_at
                         """,
                 (rs, i) -> new Model.Deployment(
                         rs.getString("service"), rs.getString("sha"), rs.getString("promotion_id"),
                         rs.getTimestamp("committed_at").toInstant(),
                         rs.getTimestamp("deployed_at").toInstant(),
-                        rs.getBoolean("failed"), rs.getString("note")),
+                        rs.getBoolean("failed"), rs.getString("note"),
+                        rs.getTimestamp("requirement_at") == null ? null : rs.getTimestamp("requirement_at").toInstant()),
                 from);
     }
 
@@ -116,10 +121,14 @@ public class MetricsService {
     public Model.Metrics metrics(int days) {
         List<Model.Deployment> deployments = deploymentsIn(days);
 
-        List<Long> leadSeconds = new ArrayList<>();
+        List<Long> leadSeconds = new ArrayList<>();   // 部署前置：commit -> 生效
+        List<Long> deliverySeconds = new ArrayList<>(); // 需求交付：需求 -> 生效
         int failed = 0;
         for (Model.Deployment d : deployments) {
             leadSeconds.add(d.deployedAt().getEpochSecond() - d.committedAt().getEpochSecond());
+            if (d.requirementAt() != null) {
+                deliverySeconds.add(d.deployedAt().getEpochSecond() - d.requirementAt().getEpochSecond());
+            }
             if (d.failed()) {
                 failed++;
             }
@@ -140,7 +149,8 @@ public class MetricsService {
         return new Model.Metrics(
                 days, deployments.size(), round2(perWeek), Stats.of(leadSeconds),
                 failed, cfr == null ? null : round4(cfr),
-                defects.size(), escape == null ? null : round4(escape));
+                defects.size(), escape == null ? null : round4(escape),
+                Stats.of(deliverySeconds), deliverySeconds.size());
     }
 
     // ---------------------------------------------------------------- 导出
