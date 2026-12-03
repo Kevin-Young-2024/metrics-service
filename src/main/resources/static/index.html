@@ -56,6 +56,13 @@
 </div>
 
 <script>
+// 固定格式 MM-DD HH:mm，不随浏览器语言变；完整时间放 title 里
+function fmtTime(iso){
+  if (!iso) return '—';
+  var d = new Date(iso);
+  var p = function(n){ return (n < 10 ? '0' : '') + n; };
+  return p(d.getMonth() + 1) + '-' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
 function hours(sec){
   if (sec === null || sec === undefined) return null;
   var h = sec / 3600;
@@ -85,7 +92,7 @@ function load(){
     tb.innerHTML = rows.map(function(d, i){
       var lt = (new Date(d.deployedAt) - new Date(d.committedAt)) / 1000;
       return '<tr><td>' + (i+1) + '</td><td>' + d.service + '</td><td>' + d.sha.slice(0,7) + '</td><td>'
-        + new Date(d.deployedAt).toLocaleString() + '</td><td>' + hours(lt) + '</td><td>'
+        + '<span title="' + d.deployedAt + '">' + fmtTime(d.deployedAt) + '</span></td><td>' + hours(lt) + '</td><td>'
         + (d.failed ? '<span style="color:#a32d2d">失败</span>' : '成功') + '</td></tr>';
     }).join('');
   });
