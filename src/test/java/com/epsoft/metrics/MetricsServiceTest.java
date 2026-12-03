@@ -172,4 +172,50 @@ class MetricsServiceTest {
         assertNotNull(rows);
         assertTrue(rows.isEmpty());
     }
+    // ---------------- 两个时间分开记（feat/delivery-time） ----------------
+
+    private void deployWithRequirement(int index, int leadHours, int requirementHoursBefore) {
+        Instant committed = Instant.parse("2026-09-01T00:00:00Z").plus(index * 2L, ChronoUnit.DAYS);
+        Instant deployed = committed.plus(leadHours, ChronoUnit.HOURS);
+        Instant requirement = requirementHoursBefore < 0 ? null
+                : deployed.minus(requirementHoursBefore, ChronoUnit.HOURS);
+        service.addDeployment(new Model.Deployment(
+                "order-svc", String.format("%012d", index), "p-" + index,
+                committed, deployed, false, null, requirement));
+    }
+
+    @Test
+    void deliveryTimeOnlyCountsSamplesThatHaveRequirement() {
+        deployWithRequirement(0, 2, 48);    // 有需求时间：48 小时
+        deployWithRequirement(1, 2, 24);    // 有需求时间：24 小时
+        deployWithRequirement(2, 2, -1);    // 无需求时间，不参与
+
+        Model.Metrics m = service.metrics(3650);
+
+        assertEquals(3, m.leadTime().count(), "部署前置时间三条都要算");
+        assertEquals(2, m.deliverySamples(), "交付时间只算有需求时间的两条");
+        assertEquals(2, m.deliveryTime().count());
+        // 两个样本 24h 与 48h，p50 取中点 36h，不是较小的那个
+        assertEquals(36 * 3600, m.deliveryTime().p50(), 0.5);
+        assertTrue(m.deliveryTime().max() >= 48 * 3600 - 0.5);
+    }
+
+    @Test
+    void noRequirementMeansDeliveryIsNullNotZero() {
+        deploy(0, 2, false);
+        Model.Metrics m = service.metrics(3650);
+
+        assertEquals(1, m.leadTime().count());
+        assertEquals(0, m.deliverySamples());
+        assertNull(m.deliveryTime().p50(), "没有需求时间时必须 null，不能拿 commit 时间冒充");
+    }
+
+    @Test
+    void requirementLaterThanDeployIsRejected() {
+        Instant deployed = Instant.parse("2026-09-01T10:00:00Z");
+        Model.Deployment bad = new Model.Deployment(
+                "order-svc", "abc", "p-1", deployed.minus(2, ChronoUnit.HOURS), deployed, false, null,
+                deployed.plus(1, ChronoUnit.HOURS));
+        assertThrows(IllegalArgumentException.class, () -> service.addDeployment(bad));
+    }
 }

@@ -40,10 +40,18 @@ for i in $(seq 1 30); do
 done
 
 DEPLOYED=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+
+# 需求提出时间可选：REQUIREMENT_AT=2026-12-03T09:20:00Z ./scripts/deploy-local.sh
+# 不传就写 null，这条不计入"需求交付时间"，只计入"部署前置时间"
+if [ -n "${REQUIREMENT_AT:-}" ]; then
+  REQ_JSON="\"$REQUIREMENT_AT\""
+else
+  REQ_JSON="null"
+fi
 BODY=$(cat <<JSON
 {"service":"metrics-service","sha":"$SHA","promotionId":"$PROMOTION",
  "committedAt":"$COMMITTED","deployedAt":"$DEPLOYED","failed":$FAILED,
- "note":"local deploy"}
+ "requirementAt":$REQ_JSON,"note":"local deploy"}
 JSON
 )
 

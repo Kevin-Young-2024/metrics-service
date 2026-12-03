@@ -20,7 +20,13 @@ public final class Model {
             Instant committedAt,
             Instant deployedAt,
             boolean failed,
-            String note) {
+            String note,
+            Instant requirementAt) {   // 需求提出时间，可空；为空表示这条不计入交付时间
+
+        public Deployment(String service, String sha, String promotionId,
+                          Instant committedAt, Instant deployedAt, boolean failed, String note) {
+            this(service, sha, promotionId, committedAt, deployedAt, failed, note, null);
+        }
     }
 
     /** 一个缺陷。stage 只认 pre（上线前发现）/ post（上线后发现）。 */
@@ -43,7 +49,9 @@ public final class Model {
             int failedDeployments,
             Double changeFailRate,
             int defects,
-            Double defectEscapeRate) {
+            Double defectEscapeRate,
+            Stats deliveryTime,          // 需求提出到生产生效，只统计有 requirementAt 的样本
+            int deliverySamples) {
     }
 
     public record DeploymentRow(

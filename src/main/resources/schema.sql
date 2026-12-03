@@ -18,5 +18,8 @@ CREATE TABLE IF NOT EXISTS defect (
     CONSTRAINT uk_defect UNIQUE (defect_id, service)
 );
 
+-- 需求提出时间，可空。老数据没有这一列，补列时保持 NULL，不猜
+ALTER TABLE deployment ADD COLUMN IF NOT EXISTS requirement_at TIMESTAMP;
+
 CREATE INDEX IF NOT EXISTS idx_deploy_deployed_at ON deployment(deployed_at);
 CREATE INDEX IF NOT EXISTS idx_defect_found_at ON defect(found_at);
