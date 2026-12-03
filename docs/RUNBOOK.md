@@ -44,11 +44,44 @@ docker compose down && rm -rf data && docker compose up -d
 
 `./data/metrics.mv.db` 是全部历史，删了就没了。演示数据一般化之后建议重置一次，避免人为标记的失败记录影响真实失败率。
 
+## 想在宿主机上直接看数据
+
+容器在跑时，**不能**在宿主机再起一个实例读同一个 `./data/metrics`。原因是 H2 的
+`AUTO_SERVER` 会把容器内网地址（如 `172.18.0.2:41551`）写进锁文件，宿主机连不到；
+而且容器内路径 `/app/data/metrics` 与宿主机路径对不上，库名也不同，连上了也不是同一个库。
+
+可行做法是复制一份数据再读：
+
+```bash
+docker compose stop            # 必须停，运行中复制可能拿到半写状态
+cp -r data data-verify
+docker compose start
+java -jar target/metrics-service-0.1.0.jar \
+  --server.port=18081 \
+  --spring.datasource.url=jdbc:h2:file:./data-verify/metrics
+```
+
+读完后把 `data-verify/` 删掉（已在 .gitignore 里）。这只是只读分析，不要往副本里写东西，
+否则两份数据会分叉。
+
+## 什么时候该换库
+
+H2 文件库只适合单实例。出现下面任一情况就该换 PostgreSQL：
+
+- 要同时跑两个以上实例
+- 要对接 BI / 报表工具直接查库
+- 事件量上万，文件库开始变慢
+
+换库的改动集中在三处：`application.yml` 的 `datasource`、`schema.sql` 的方言（
+`MERGE INTO ... KEY()` 要改成 `ON CONFLICT`）、`pom.xml` 去掉 H2 加驱动。
+业务代码用的是 `JdbcTemplate`，不用动。
+
 ## 出问题先看这三处
 
 | 现象 | 先查 |
 |---|---|
 | 容器起来又立刻退出 | `docker compose logs` 里的 `Caused by`，多半是 H2 文件被占用或端口冲突 |
+| 报 `Connect timed out: 172.18.x.x` | 有第二个进程在抢同一个库文件，见上节"想在宿主机上直接看数据" |
 | 看板打不开但 `/api/ping` 正常 | 浏览器缓存，或 `index.html` 没随镜像更新（`docker compose build --no-cache`） |
 | 指标全是 N/A | 窗口内没有事件。先看 `/api/deployments` 有没有数据，再看 `days` 参数 |
 
