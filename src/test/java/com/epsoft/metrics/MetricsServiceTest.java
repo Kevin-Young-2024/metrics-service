@@ -91,4 +91,60 @@ class MetricsServiceTest {
                 "order-svc", "abc", "p-1", deployed.plus(2, ChronoUnit.HOURS), deployed, false, null);
         assertThrows(IllegalArgumentException.class, () -> service.addDeployment(bad));
     }
+    // ---------------- 导出（PRD: docs/PRD-csv-export.md） ----------------
+
+    @Test
+    void failuresCsvMatchesBaselineKitColumns() {
+        deploy(0, 4, true);
+        deploy(1, 5, false);
+
+        String[] lines = service.failuresCsv(3650).replace("\uFEFF", "").split("\r\n", -1);
+
+        assertEquals("promotion_id,service,failed", lines[0], "列名必须与 baseline-kit 逐字一致");
+        assertEquals("p-0,order-svc,1", lines[1], "failed 输出 1 而不是 true");
+        assertEquals("p-1,order-svc,0", lines[2], "failed 输出 0 而不是 false");
+        assertEquals("", lines[3], "以 CRLF 结尾");
+    }
+
+    @Test
+    void defectsCsvUsesPrePostAndDeduplicates() {
+        Instant t = Instant.parse("2026-10-01T10:00:00Z");
+        service.addDefect(new Model.Defect("D1", "order-svc", "pre", t));
+        service.addDefect(new Model.Defect("D2", "order-svc", "post", t.plus(1, ChronoUnit.DAYS)));
+        service.addDefect(new Model.Defect("D2", "order-svc", "post", t.plus(2, ChronoUnit.DAYS)));
+
+        String[] lines = service.defectsCsv(3650).replace("\uFEFF", "").split("\r\n", -1);
+
+        assertEquals("defect_id,service,found_stage,first_seen", lines[0]);
+        assertEquals(4, lines[1].split(",").length, "四列：id, service, stage, 时间");
+        assertTrue(lines[1].contains(",pre,"), "阶段输出 pre");
+        assertTrue(lines[2].contains(",post,"), "阶段输出 post");
+        assertEquals("", lines[3], "重复的 D2 已去重，只有两行数据");
+    }
+
+    @Test
+    void emptyExportStillReturnsHeader() {
+        String csv = service.failuresCsv(84);
+        String[] lines = csv.replace("\uFEFF", "").split("\r\n", -1);
+        assertEquals(2, lines.length, "只有表头加一个空行，不是 404 也不是空文件");
+        assertEquals("promotion_id,service,failed", lines[0]);
+    }
+
+    @Test
+    void exportRowCountMatchesMetrics() {
+        deploy(0, 3, false);
+        deploy(1, 3, true);
+        deploy(2, 3, false);
+
+        long rows = service.failuresCsv(3650).replace("\uFEFF", "").split("\r\n", -1).length - 2L;
+        assertEquals(service.metrics(3650).deployments(), rows, "导出与指标必须同一份取数");
+    }
+
+    @Test
+    void csvEscapesSpecialCharacters() {
+        assertEquals("plain", MetricsService.csv("plain"));
+        assertEquals("\"a,b\"", MetricsService.csv("a,b"));
+        assertEquals("\"say \"\"hi\"\"\"", MetricsService.csv("say \"hi\""));
+        assertEquals("", MetricsService.csv(null));
+    }
 }
