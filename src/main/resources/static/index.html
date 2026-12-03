@@ -26,6 +26,7 @@
   button{background:var(--blue);color:#fff;border:0;border-radius:6px;padding:6px 12px;font-size:12px;cursor:pointer;}
   button:hover{opacity:.9;}
   .bar{display:flex;gap:10px;align-items:center;margin:0 0 18px;}
+  select{border:1px solid var(--line); border-radius:6px; padding:5px 8px; font-size:12.5px; background:#fff; color:var(--ink);}
 </style>
 </head>
 <body>
@@ -34,7 +35,11 @@
   <p class="sub">两个时间分开记：<b>Lead time</b> 是合入到生效（衡量流水线），<b>需求交付</b> 是需求提出到生效（衡量交付能力）；失败率分母不含预发，缺陷按 defect_id 去重</p>
 
   <div class="bar">
-    <button onclick="load()">刷新</button>
+    <label class="sub" for="svc" style="margin:0">服务</label>
+    <select id="svc" onchange="load(); loadDefects();">
+      <option value="">全部服务</option>
+    </select>
+    <button onclick="load(); loadDefects();">刷新</button>
     <span class="sub" id="stamp" style="margin:0"></span>
   </div>
 
@@ -81,8 +86,23 @@ function set(id, val, fallback){
   if (val === null || val === undefined) { el.textContent = 'N/A'; el.className = 'v na'; }
   else { el.textContent = val; el.className = 'v'; }
 }
+function currentService(){
+  var el = document.getElementById('svc');
+  return el ? el.value : '';
+}
+function loadServices(){
+  fetch('/api/services?days=84').then(function(r){ return r.json(); }).then(function(list){
+    var sel = document.getElementById('svc');
+    var keep = sel.value;
+    sel.innerHTML = '<option value="">全部服务</option>' + list.map(function(s){
+      return '<option value="' + s.service + '">' + s.service + '（' + s.deployments + '）</option>';
+    }).join('');
+    sel.value = keep;
+  });
+}
 function load(){
-  fetch('/api/metrics?days=84').then(function(r){ return r.json(); }).then(function(m){
+  var q = currentService() ? ('&service=' + encodeURIComponent(currentService())) : '';
+  fetch('/api/metrics?days=84' + q).then(function(r){ return r.json(); }).then(function(m){
     set('lt50', hours(m.leadTime.p50));
     document.getElementById('lt90').textContent = 'p90 ' + (hours(m.leadTime.p90) || 'N/A') + ' · 样本 ' + m.leadTime.count;
     set('freq', m.perWeek === null ? null : m.perWeek.toFixed(1) + ' 次/周');
@@ -95,6 +115,11 @@ function load(){
       'p90 ' + (hours(m.deliveryTime.p90) || 'N/A') + ' · 样本 ' + m.deliverySamples;
     document.getElementById('defcnt').textContent = '缺陷 ' + m.defects + ' 个';
     document.getElementById('stamp').textContent = '更新于 ' + new Date().toLocaleTimeString();
+  });
+  fetch('/api/services?days=84').then(function(r){ return r.json(); }).then(function(list){
+    if (!currentService() && list.length > 1){
+      document.getElementById('stamp').textContent = '当前混算 ' + list.length + ' 个服务，选一个再看';
+    }
   });
   fetch('/api/deployments?limit=10').then(function(r){ return r.json(); }).then(function(rows){
     var tb = document.getElementById('rows');
@@ -111,7 +136,8 @@ function load(){
   });
 }
 function loadDefects(){
-  fetch('/api/defects?limit=10').then(function(r){ return r.json(); }).then(function(rows){
+  var q = currentService() ? ('&service=' + encodeURIComponent(currentService())) : '';
+  fetch('/api/defects?limit=10' + q).then(function(r){ return r.json(); }).then(function(rows){
     var tb = document.getElementById('defrows');
     if (!rows.length){
       tb.innerHTML = '<tr><td colspan="5" style="color:var(--muted)">还没有缺陷记录。上线后发现的问题要主动录进来，否则逃逸率永远是 N/A。</td></tr>';
@@ -124,6 +150,7 @@ function loadDefects(){
     }).join('');
   });
 }
+loadServices();
 loadDefects();
 load();
 </script>

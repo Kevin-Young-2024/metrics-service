@@ -73,32 +73,52 @@ public class MetricsService {
                 rs.getTimestamp("requirement_at") == null ? null : rs.getTimestamp("requirement_at").toInstant());
     }
 
-    /** 窗口内的部署。指标与导出共用这一份取数，保证两边口径不会分叉。 */
-    public List<Model.Deployment> deploymentsIn(int days) {
+    /** 窗口内出现过的服务及部署数，看板下拉用。 */
+    public List<Model.ServiceCount> servicesIn(int days) {
         Timestamp from = Timestamp.from(since(days));
         return jdbc.query("""
-                        SELECT service, sha, promotion_id, committed_at, deployed_at, failed, note, requirement_at
-                        FROM deployment WHERE deployed_at >= ? ORDER BY deployed_at
-                        """,
+                SELECT service, COUNT(*) AS c FROM deployment
+                WHERE deployed_at >= ? GROUP BY service ORDER BY c DESC, service
+                """, (rs, i) -> new Model.ServiceCount(rs.getString("service"), rs.getLong("c")), from);
+    }
+
+    /** 窗口内的部署。指标与导出共用这一份取数，保证两边口径不会分叉。 */
+    public List<Model.Deployment> deploymentsIn(int days) {
+        return deploymentsIn(days, null);
+    }
+
+    /** service 为 null 时返回全部服务。 */
+    public List<Model.Deployment> deploymentsIn(int days, String service) {
+        Timestamp from = Timestamp.from(since(days));
+        String where = service == null ? "WHERE deployed_at >= ?" : "WHERE deployed_at >= ? AND service = ?";
+        Object[] args = service == null ? new Object[]{from} : new Object[]{from, service};
+        String sql = "SELECT service, sha, promotion_id, committed_at, deployed_at, failed, note, requirement_at"
+                + " FROM deployment " + where + " ORDER BY deployed_at";
+        return jdbc.query(sql,
                 (rs, i) -> new Model.Deployment(
                         rs.getString("service"), rs.getString("sha"), rs.getString("promotion_id"),
                         rs.getTimestamp("committed_at").toInstant(),
                         rs.getTimestamp("deployed_at").toInstant(),
                         rs.getBoolean("failed"), rs.getString("note"),
                         rs.getTimestamp("requirement_at") == null ? null : rs.getTimestamp("requirement_at").toInstant()),
-                from);
+                args);
     }
 
     public List<Model.Defect> defectsIn(int days) {
+        return defectsIn(days, null);
+    }
+
+    public List<Model.Defect> defectsIn(int days, String service) {
         Timestamp from = Timestamp.from(since(days));
-        return jdbc.query("""
-                        SELECT defect_id, service, stage, found_at
-                        FROM defect WHERE found_at >= ? ORDER BY found_at
-                        """,
+        String where = service == null ? "WHERE found_at >= ?" : "WHERE found_at >= ? AND service = ?";
+        Object[] args = service == null ? new Object[]{from} : new Object[]{from, service};
+        String sql = "SELECT defect_id, service, stage, found_at"
+                + " FROM defect " + where + " ORDER BY found_at";
+        return jdbc.query(sql,
                 (rs, i) -> new Model.Defect(
                         rs.getString("defect_id"), rs.getString("service"),
                         rs.getString("stage"), rs.getTimestamp("found_at").toInstant()),
-                from);
+                args);
     }
 
     /** 最近缺陷，看板用。与 defectsIn 分开：一个按时间窗，一个按条数。 */
@@ -120,7 +140,11 @@ public class MetricsService {
     // ---------------------------------------------------------------- 指标
 
     public Model.Metrics metrics(int days) {
-        List<Model.Deployment> deployments = deploymentsIn(days);
+        return metrics(days, null);
+    }
+
+    public Model.Metrics metrics(int days, String service) {
+        List<Model.Deployment> deployments = deploymentsIn(days, service);
 
         List<Long> leadSeconds = new ArrayList<>();   // 部署前置：commit -> 生效
         List<Long> deliverySeconds = new ArrayList<>(); // 需求交付：需求 -> 生效
@@ -138,7 +162,7 @@ public class MetricsService {
         double perWeek = days > 0 ? deployments.size() / (days / 7.0) : 0.0;
         Double cfr = deployments.isEmpty() ? null : (double) failed / deployments.size();
 
-        List<Model.Defect> defects = defectsIn(days);
+        List<Model.Defect> defects = defectsIn(days, service);
         int post = 0;
         for (Model.Defect d : defects) {
             if ("post".equalsIgnoreCase(d.stage())) {
@@ -148,7 +172,8 @@ public class MetricsService {
         Double escape = defects.isEmpty() ? null : (double) post / defects.size();
 
         return new Model.Metrics(
-                days, deployments.size(), round2(perWeek), Stats.of(leadSeconds),
+                days, service, servicesIn(days).size(),
+                deployments.size(), round2(perWeek), Stats.of(leadSeconds),
                 failed, cfr == null ? null : round4(cfr),
                 defects.size(), escape == null ? null : round4(escape),
                 Stats.of(deliverySeconds), deliverySeconds.size());
@@ -158,8 +183,12 @@ public class MetricsService {
     // 列名与 baseline-kit 的 failures.csv / defects.csv 逐字一致，下载后可直接喂给 compare.py。
 
     public String failuresCsv(int days) {
+        return failuresCsv(days, null);
+    }
+
+    public String failuresCsv(int days, String service) {
         StringBuilder sb = new StringBuilder("\uFEFFpromotion_id,service,failed\r\n");
-        for (Model.Deployment d : deploymentsIn(days)) {
+        for (Model.Deployment d : deploymentsIn(days, service)) {
             sb.append(csv(d.promotionId())).append(',')
                     .append(csv(d.service())).append(',')
                     .append(d.failed() ? '1' : '0').append("\r\n");
@@ -168,8 +197,12 @@ public class MetricsService {
     }
 
     public String defectsCsv(int days) {
+        return defectsCsv(days, null);
+    }
+
+    public String defectsCsv(int days, String service) {
         StringBuilder sb = new StringBuilder("\uFEFFdefect_id,service,found_stage,first_seen\r\n");
-        for (Model.Defect d : defectsIn(days)) {
+        for (Model.Defect d : defectsIn(days, service)) {
             sb.append(csv(d.defectId())).append(',')
                     .append(csv(d.service())).append(',')
                     .append(csv(d.stage())).append(',')
